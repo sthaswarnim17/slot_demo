@@ -1,6 +1,6 @@
 # Lantern Summit: math report
 
-Simulated 34,000,000 paid spins **per free-spin option** (102,000,000 total) with the same engine code the game runs (`src/engine`). Seed 20261122. Runtime 94s. Regenerate with `npm run sim -- --spins 34000000 --report`.
+Simulated 34,000,000 paid spins **per free-spin option** (204,000,000 total, normal play and Spirit Call) with the same engine code the game runs (`src/engine`). Seed 20261122. Runtime 204s. Regenerate with `npm run sim -- --spins 34000000 --report`.
 
 Bet = 1 credit. All figures are in multiples of the total bet. Demo math: not certified by any test lab.
 
@@ -12,11 +12,21 @@ Bet = 1 credit. All figures are in multiples of the total bet. Demo math: not ce
 | Ridge Path (10 spins from x15) | **96.06%** | 61.59% | 1.41% | 33.06% | 1 in 3.57 | 1 in 242 | 80.0x | 4,277x | 9.4 |
 | Summit Dash (6 spins from x42) | **96.06%** | 61.55% | 1.41% | 33.11% | 1 in 3.57 | 1 in 240 | 79.6x | 4,054x | 9.4 |
 
+### Spirit Call (ante bet, stake 1.25x bet)
+
+RTP and shares are measured against the full stake. Wins are paid as multiples of the base bet.
+
+| Free-spin choice | RTP | Base game | Scatter pays | Free spins | Hit rate | Free spins every | Avg free-spin round | Max win seen | Std dev |
+|---|---|---|---|---|---|---|---|---|---|
+| Long Trail (15 spins from x1) | **96.12%** | 47.83% | 2.10% | 46.20% | 1 in 3.60 | 1 in 139 | 80.2x | 7,052x | 13.5 |
+| Ridge Path (10 spins from x15) | **95.89%** | 47.88% | 2.07% | 45.94% | 1 in 3.60 | 1 in 139 | 80.0x | 6,776x | 11.9 |
+| Summit Dash (6 spins from x42) | **96.10%** | 47.78% | 2.09% | 46.22% | 1 in 3.60 | 1 in 139 | 80.0x | 4,390x | 12.1 |
+
 Ember meter: fills about once every 52 spins; the guaranteed multiplier it charges contributes 5.36% of RTP (included in the base game figure).
 
 Max win cap: 10,000x per spin including its free-spin round. Ember meter size: 20 tumbles.
 
-## Win distribution (all options pooled)
+## Win distribution (normal play, all options pooled)
 
 | Total win per paid spin | Share of spins |
 |---|---|
@@ -47,6 +57,10 @@ Measured separately with `npm run sim -- --fs 2000000 --seed 77` (2,000,000 forc
 The three climbs pay the same on average (within 0.05x), so the choice changes only the feel and variance, never the return. Lantern frequency per climb is calibrated with `sim/calibrate.ts`.
 
 Bonus buy costs 83x bet, so its return is about 79.95 / 83 = **96.3%**, in line with the base game. Operators can switch bonus buy off per market (`FEATURES.bonusBuy` in `src/engine/config.ts`).
+
+## Spirit Call (ante bet)
+
+With Spirit Call on, each spin stakes 1.25x the bet and the base game uses `ANTE_MODE`, which raises the Snow Leopard Spirit weight from 17.9 to 21.1. Free spins then trigger about 1 in 139 spins instead of 1 in 241 (1.7x as often), and free spins plus scatter pays make up about 48% of the return instead of 35%. Pays are still multiples of the base bet. The scatter weight was calibrated so the RTP measured against the full 1.25x stake matches normal play (about 96.0%, see the Spirit Call table above). Bonus buy is unavailable while Spirit Call is on. Operators can switch the feature off per market (`FEATURES.ante`). Measure it alone with `npm run sim -- --spins 12000000 --ante`.
 
 ## How the RNG works
 

@@ -1,7 +1,7 @@
 /** Engine self-test: checks tumble physics, pays and balance accounting over many random spins. */
 import { GameSession, evaluate, payFor, type Grid } from '../src/engine/engine';
 import { SeededRng } from '../src/engine/rng';
-import { COLS, ROWS, SYM, MAX_WIN, BUY_COST, START_BALANCE } from '../src/engine/config';
+import { COLS, ROWS, SYM, MAX_WIN, BUY_COST, START_BALANCE, ANTE_COST } from '../src/engine/config';
 import { allowedServer, parseBaseSpin, parseFreeSpin, parsePublicState } from '../src/game/validate';
 
 let failures = 0;
@@ -23,7 +23,9 @@ const s = new GameSession(new SeededRng(99), 1e9);
 for (let i = 0; i < 200_000; i++) {
   s.state.balance = 1e6;
   const before = s.state.balance;
-  const r = s.spin(1);
+  const ante = i % 4 === 3;
+  const r = s.spin(1, ante);
+  check(r.ante === ante && close(r.stake, ante ? ANTE_COST : 1), 'ante stake');
   let prev = r.seq.grid;
   let tumble = 0;
   for (const st of r.seq.steps) {
@@ -41,7 +43,7 @@ for (let i = 0; i < 200_000; i++) {
   }
   check(evaluate(prev).length === 0, 'final grid has no wins');
   check(close(tumble, r.seq.tumbleWin), 'tumble total');
-  check(close(r.balance, before - 1 + r.win), 'balance accounting');
+  check(close(r.balance, before - r.stake + r.win), 'balance accounting');
   check(r.win <= MAX_WIN + 1e-6, 'max win cap');
   if (r.triggeredFreeSpins) {
     check(r.seq.scatters >= 4, 'trigger needs 4 scatters');
@@ -74,6 +76,7 @@ const throws = (fn: () => unknown) => { try { fn(); return false; } catch { retu
     check(throws(() => g.spin(bad)), `spin rejects bet ${String(bad)}`);
     check(throws(() => g.buyFreeSpins(bad)), `buy rejects bet ${String(bad)}`);
   }
+  for (const bad of ['yes', 1, null, {}] as unknown[]) check(throws(() => g.spin(1, bad)), `spin rejects ante flag ${JSON.stringify(bad)}`);
   check(g.state.balance === 1000 && !g.busy, 'rejected bets leave balance and state untouched');
   check(throws(() => g.chooseClimb(0)), 'cannot start free spins without a trigger');
   check(throws(() => g.freeSpin()), 'cannot free spin without a round');
@@ -99,6 +102,8 @@ const throws = (fn: () => unknown) => { try { fn(); return false; } catch { retu
   check(throws(() => parseBaseSpin(xss)), 'markup in lantern value rejected');
   const badSym = JSON.parse(JSON.stringify(good)); badSym.seq.finalGrid[1][1] = { s: 99 };
   check(throws(() => parseBaseSpin(badSym)), 'unknown symbol rejected');
+  const badAnte = JSON.parse(JSON.stringify(good)); badAnte.ante = 'true';
+  check(throws(() => parseBaseSpin(badAnte)), 'non-boolean ante rejected');
   const nanBal = JSON.parse(JSON.stringify(good)); nanBal.balance = 'NaN';
   check(throws(() => parseBaseSpin(nanBal)), 'non-numeric balance rejected');
   const shortGrid = JSON.parse(JSON.stringify(good)); shortGrid.seq.grid.pop();

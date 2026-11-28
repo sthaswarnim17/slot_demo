@@ -136,6 +136,8 @@ export function parseBaseSpin(v: unknown): BaseSpinResult {
   return {
     kind: 'base',
     bet: num(o.bet, 'bet', 0),
+    ante: bool(o.ante, 'ante'),
+    stake: num(o.stake, 'stake', 0),
     seq: sequence(o.seq),
     lanternSum: num(o.lanternSum, 'lantern sum', 0),
     emberBoost: num(o.emberBoost, 'ember boost', 0),

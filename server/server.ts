@@ -138,7 +138,7 @@ const server = createServer(async (req, res) => {
     const s = getSession(body);
     switch (url) {
       case '/spin':
-        return send(req, res, 200, play(() => s.spin(body.bet as number)));
+        return send(req, res, 200, play(() => s.spin(body.bet as number, body.ante ?? false)));
       case '/buy':
         return send(req, res, 200, play(() => s.buyFreeSpins(body.bet as number)));
       case '/climb':

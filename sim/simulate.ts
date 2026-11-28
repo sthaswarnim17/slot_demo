@@ -11,7 +11,7 @@ import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { GameSession } from '../src/engine/engine';
 import { SeededRng } from '../src/engine/rng';
-import { CLIMB_OPTIONS, MAX_WIN, EMBER_MAX } from '../src/engine/config';
+import { CLIMB_OPTIONS, MAX_WIN, EMBER_MAX, ANTE_COST } from '../src/engine/config';
 
 interface Stats {
   spins: number;
@@ -47,13 +47,13 @@ function bucket(stats: Stats, x: number) {
   stats.buckets[i]++;
 }
 
-function runFull(seed: number, spins: number, option: number): Stats {
+function runFull(seed: number, spins: number, option: number, ante = false): Stats {
   const st = emptyStats();
   const s = new GameSession(new SeededRng(seed), 1e12);
   for (let i = 0; i < spins; i++) {
     s.state.balance = 1e12;
-    const r = s.spin(1);
-    st.spins++; st.wagered += 1;
+    const r = s.spin(1, ante);
+    st.spins++; st.wagered += r.stake;
     st.baseCluster += r.clusterWin; st.baseScatter += r.scatterWin;
     if (r.emberBoost > 0) {
       const without = r.lanternSum > 0 ? r.seq.tumbleWin * r.lanternSum : r.seq.tumbleWin;
@@ -111,17 +111,17 @@ function merge(a: Stats, b: Stats): Stats {
 
 // ------------------------------------------------------------------ worker
 if (!isMainThread) {
-  const { kind, seed, n, option } = workerData as { kind: string; seed: number; n: number; option: number };
-  parentPort!.postMessage(kind === 'fs' ? runFs(seed, n, option) : runFull(seed, n, option));
+  const { kind, seed, n, option, ante } = workerData as { kind: string; seed: number; n: number; option: number; ante: boolean };
+  parentPort!.postMessage(kind === 'fs' ? runFs(seed, n, option) : runFull(seed, n, option, ante));
 }
 
-async function parallel(kind: 'full' | 'fs', n: number, option: number, seedBase: number): Promise<Stats> {
+async function parallel(kind: 'full' | 'fs', n: number, option: number, seedBase: number, ante = false): Promise<Stats> {
   const threads = Math.max(1, cpus().length);
   const per = Math.ceil(n / threads);
   const file = fileURLToPath(import.meta.url);
   const parts = await Promise.all(
     Array.from({ length: threads }, (_, i) => new Promise<Stats>((res, rej) => {
-      const w = new Worker(file, { workerData: { kind, seed: seedBase + i * 7919, n: per, option }});
+      const w = new Worker(file, { workerData: { kind, seed: seedBase + i * 7919, n: per, option, ante }});
       w.once('message', res); w.once('error', rej);
     })),
   );
@@ -174,24 +174,29 @@ async function main() {
   }
 
   const n = spins ?? 2_000_000;
-  const results = [];
-  for (const o of CLIMB_OPTIONS) {
-    const st = await parallel('full', n, o.id, seed + o.id * 1000003);
-    const d = describeFull(st, `${o.label} (${o.spins} spins from x${o.startMult})`);
-    results.push(d);
-    console.log(`${d.label.padEnd(34)} RTP ${pct(d.rtp)} | base ${pct(d.baseRtp)} scat ${pct(d.scatterRtp)} fs ${pct(d.fsRtp)} (ember ${pct(d.emberRtp)}) | hit 1/${(1 / d.hitRate).toFixed(2)} | FS 1/${d.fsFreq.toFixed(0)} avg ${d.avgFs.toFixed(1)}x | ember 1/${d.emberEvery.toFixed(1)} | max ${d.maxWin.toFixed(0)}x capped ${d.capped} | sd ${d.sd.toFixed(1)}`);
+  // --ante: Spirit Call only. --report: normal play and Spirit Call, written to docs/math-report.md.
+  const modes = args.includes('--ante') ? [true] : args.includes('--report') ? [false, true] : [false];
+  const results: ReturnType<typeof describeFull>[] = [];
+  const anteResults: ReturnType<typeof describeFull>[] = [];
+  for (const ante of modes) {
+    for (const o of CLIMB_OPTIONS) {
+      const st = await parallel('full', n, o.id, seed + o.id * 1000003 + (ante ? 77 : 0), ante);
+      const d = describeFull(st, `${o.label} (${o.spins} spins from x${o.startMult})`);
+      (ante ? anteResults : results).push(d);
+      console.log(`${ante ? '[ante] ' : ''}${d.label.padEnd(34)} RTP ${pct(d.rtp)} | base ${pct(d.baseRtp)} scat ${pct(d.scatterRtp)} fs ${pct(d.fsRtp)} (ember ${pct(d.emberRtp)}) | hit 1/${(1 / d.hitRate).toFixed(2)} | FS 1/${d.fsFreq.toFixed(0)} avg ${d.avgFs.toFixed(1)}x | ember 1/${d.emberEvery.toFixed(1)} | max ${d.maxWin.toFixed(0)}x capped ${d.capped} | sd ${d.sd.toFixed(1)}`);
+    }
   }
   const secs = (Date.now() - t0) / 1000;
   console.log(`(${secs.toFixed(1)}s)`);
 
-  if (args.includes('--report')) writeReport(results, n, seed, secs);
+  if (args.includes('--report')) writeReport(results, anteResults, n, seed, secs);
 }
 
-function writeReport(rs: ReturnType<typeof describeFull>[], n: number, seed: number, secs: number) {
+function writeReport(rs: ReturnType<typeof describeFull>[], ante: ReturnType<typeof describeFull>[], n: number, seed: number, secs: number) {
   const fmt = (x: number) => x.toLocaleString('en-US');
   const lines: string[] = [];
   lines.push('# Lantern Summit: math report', '');
-  lines.push(`Simulated ${fmt(n)} paid spins **per free-spin option** (${fmt(n * rs.length)} total) with the same engine code the game runs (\`src/engine\`). Seed ${seed}. Runtime ${secs.toFixed(0)}s. Regenerate with \`npm run sim -- --spins ${n} --report\`.`, '');
+  lines.push(`Simulated ${fmt(n)} paid spins **per free-spin option** (${fmt(n * (rs.length + ante.length))} total, normal play and Spirit Call) with the same engine code the game runs (\`src/engine\`). Seed ${seed}. Runtime ${secs.toFixed(0)}s. Regenerate with \`npm run sim -- --spins ${n} --report\`.`, '');
   lines.push('Bet = 1 credit. All figures are in multiples of the total bet. Demo math: not certified by any test lab.', '');
   lines.push('## Headline', '');
   lines.push('| Free-spin choice | RTP | Base game | Scatter pays | Free spins | Hit rate | Free spins every | Avg free-spin round | Max win seen | Std dev |');
@@ -199,9 +204,18 @@ function writeReport(rs: ReturnType<typeof describeFull>[], n: number, seed: num
   for (const d of rs) {
     lines.push(`| ${d.label} | **${pct(d.rtp)}** | ${pct(d.baseRtp)} | ${pct(d.scatterRtp)} | ${pct(d.fsRtp)} | 1 in ${(1 / d.hitRate).toFixed(2)} | 1 in ${d.fsFreq.toFixed(0)} | ${d.avgFs.toFixed(1)}x | ${fmt(Math.round(d.maxWin))}x | ${d.sd.toFixed(1)} |`);
   }
+  if (ante.length) {
+    lines.push('', `### Spirit Call (ante bet, stake ${ANTE_COST}x bet)`, '');
+    lines.push('RTP and shares are measured against the full stake. Wins are paid as multiples of the base bet.', '');
+    lines.push('| Free-spin choice | RTP | Base game | Scatter pays | Free spins | Hit rate | Free spins every | Avg free-spin round | Max win seen | Std dev |');
+    lines.push('|---|---|---|---|---|---|---|---|---|---|');
+    for (const d of ante) {
+      lines.push(`| ${d.label} | **${pct(d.rtp)}** | ${pct(d.baseRtp)} | ${pct(d.scatterRtp)} | ${pct(d.fsRtp)} | 1 in ${(1 / d.hitRate).toFixed(2)} | 1 in ${d.fsFreq.toFixed(0)} | ${d.avgFs.toFixed(1)}x | ${fmt(Math.round(d.maxWin))}x | ${d.sd.toFixed(1)} |`);
+    }
+  }
   lines.push('', `Ember meter: fills about once every ${rs[0].emberEvery.toFixed(0)} spins; the guaranteed multiplier it charges contributes ${pct(rs[0].emberRtp)} of RTP (included in the base game figure).`, '');
   lines.push(`Max win cap: ${fmt(MAX_WIN)}x per spin including its free-spin round. Ember meter size: ${EMBER_MAX} tumbles.`, '');
-  lines.push('## Win distribution (all options pooled)', '');
+  lines.push('## Win distribution (normal play, all options pooled)', '');
   lines.push('| Total win per paid spin | Share of spins |', '|---|---|');
   const pooled = rs[0].buckets.map((_, i) => rs.reduce((a, d) => a + d.buckets[i], 0));
   const tot = pooled.reduce((a, b) => a + b, 0);
