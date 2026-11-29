@@ -1,7 +1,7 @@
 import {
   BASE_MODE, CLIMB_OPTIONS, COLS, ROWS, MIN_CLUSTER, PAYING_SYMBOLS, PAYTABLE, SYM,
   scatterPay, FS_TRIGGER, FS_RETRIGGER, FS_RETRIGGER_SPINS, MAX_WIN,
-  EMBER_MAX, EMBER_BOOST_VALUES, BUY_COST, EMBER_BOOST_WEIGHTS, BET_LEVELS, FEATURES,
+  EMBER_MAX, EMBER_BOOST_VALUES, BUY_COST, ANTE_COST, ANTE_MODE, EMBER_BOOST_WEIGHTS, BET_LEVELS, FEATURES,
   type ClimbOption, type ReelMode,
 } from './config';
 import type { Rng } from './rng';
@@ -151,6 +151,10 @@ export function assertValidBet(bet: unknown, levels: readonly number[] = BET_LEV
 export interface BaseSpinResult {
   kind: 'base';
   bet: number;
+  /** Spirit Call (ante) was on for this spin. */
+  ante: boolean;
+  /** Credits taken for this spin: the bet, or bet x ANTE_COST with Spirit Call. */
+  stake: number;
   seq: SpinSequence;
   lanternSum: number;
   emberBoost: number; // value of the ember charge applied on this spin (0 if none)
@@ -214,6 +218,7 @@ export class GameSession {
     private baseMode: ReelMode = BASE_MODE,
     /** Allowed stakes. Defaults to the configured bet levels. */
     private betLevels: readonly number[] = BET_LEVELS,
+    private anteMode: ReelMode = ANTE_MODE,
   ) {
     if (!Number.isFinite(balance) || balance < 0) throw new Error('Invalid starting balance');
     this.state = { balance, ember: 0, emberCharged: false, awaitingClimb: false, fs: null, pendingBet: 0, pendingTriggerWin: 0 };
@@ -221,14 +226,17 @@ export class GameSession {
 
   get busy() { return this.state.awaitingClimb || this.state.fs !== null; }
 
-  spin(bet: number): BaseSpinResult {
+  spin(bet: number, ante: unknown = false): BaseSpinResult {
     const st = this.state;
     if (this.busy) throw new Error('Free spins in progress');
     assertValidBet(bet, this.betLevels);
-    if (bet > st.balance + 1e-9) throw new Error('Insufficient demo credits');
-    st.balance = round2(st.balance - bet);
+    if (typeof ante !== 'boolean') throw new Error('Invalid ante flag');
+    if (ante && !FEATURES.ante) throw new Error('Spirit Call is not available');
+    const stake = ante ? round2(bet * ANTE_COST) : bet;
+    if (stake > st.balance + 1e-9) throw new Error('Insufficient demo credits');
+    st.balance = round2(st.balance - stake);
 
-    const seq = playSequence(this.rng, this.baseMode);
+    const seq = playSequence(this.rng, ante ? this.anteMode : this.baseMode);
     const lanternSum = seq.lanterns.reduce((a, l) => a + l.value, 0);
     let emberBoost = 0;
     const emberBefore = st.ember;
@@ -260,7 +268,7 @@ export class GameSession {
       st.pendingTriggerWin = win;
     }
     return {
-      kind: 'base', bet, seq, lanternSum, emberBoost, multiplier, clusterWin, scatterWin, win,
+      kind: 'base', bet, ante, stake, seq, lanternSum, emberBoost, multiplier, clusterWin, scatterWin, win,
       emberBefore, emberAfter: st.ember, emberCharged: st.emberCharged, emberJustCharged,
       triggeredFreeSpins, balance: st.balance, capped,
     };

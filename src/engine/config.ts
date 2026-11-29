@@ -108,9 +108,21 @@ export const CLIMB_OPTIONS: ClimbOption[] = [
   { id: 2, label: 'Summit Dash', spins: 6, startMult: 42, mode: fsMode(42) },
 ];
 
-/** Bonus buy price, x bet. Operators can switch the feature off per market. */
+/**
+ * Spirit Call (ante bet): stake 1.25x the bet for about twice the chance of free spins.
+ * Wins are still paid as multiples of the base bet. The scatter weight is calibrated with
+ * `npm run sim -- --ante` so the ante keeps the same RTP as normal play.
+ */
+export const ANTE_COST = 1.25;
+export const ANTE_MODE: ReelMode = {
+  ...BASE_MODE,
+  //        Lap  Jade Amb  Cor  Tur  Bowl Ket  Rho  Bell Scat  Lant
+  weights: [150, 140, 128, 112, 100, 80, 72, 56, 44, 21.1, 6],
+};
+
+/** Bonus buy price, x bet. Operators can switch features off per market. */
 export const BUY_COST = 83;
-export const FEATURES = { bonusBuy: true };
+export const FEATURES = { bonusBuy: true, ante: true };
 
 export const BET_LEVELS = [0.2, 0.4, 0.6, 1, 2, 4, 6, 10, 20, 50, 100];
 export const START_BALANCE = 10000;
