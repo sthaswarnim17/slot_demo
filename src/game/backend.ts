@@ -12,7 +12,7 @@ export type { PublicState };
 export interface Backend {
   readonly mode: 'local' | 'server';
   init(): Promise<PublicState>;
-  spin(bet: number): Promise<BaseSpinResult>;
+  spin(bet: number, ante: boolean): Promise<BaseSpinResult>;
   buy(bet: number): Promise<{ cost: number; balance: number }>;
   chooseClimb(option: number): Promise<FreeSpinsState>;
   freeSpin(): Promise<FreeSpinResult>;
@@ -36,7 +36,7 @@ export class LocalBackend implements Backend {
   // `#s` is a true private field, so the session is not reachable as a property of the backend.
   readonly #s = new GameSession(new SecureRng(), START_BALANCE);
   async init() { return pub(this.#s); }
-  async spin(bet: number) { return this.#s.spin(bet); }
+  async spin(bet: number, ante: boolean) { return this.#s.spin(bet, ante); }
   async buy(bet: number) { return this.#s.buyFreeSpins(bet); }
   async chooseClimb(o: number) { return this.#s.chooseClimb(o); }
   async freeSpin() { return this.#s.freeSpin(); }
@@ -76,7 +76,7 @@ export class ServerBackend implements Backend {
     return j;
   }
   async init() { const r = parseSession(await this.call('/session')); this.#sid = r.sid; return parsePublicState(r); }
-  async spin(bet: number) { return parseBaseSpin(await this.call('/spin', { bet })); }
+  async spin(bet: number, ante: boolean) { return parseBaseSpin(await this.call('/spin', { bet, ante })); }
   async buy(bet: number) { return parseBuy(await this.call('/buy', { bet })); }
   async chooseClimb(option: number) { return parseFsState(await this.call('/climb', { option })); }
   async freeSpin() { return parseFreeSpin(await this.call('/free-spin')); }
